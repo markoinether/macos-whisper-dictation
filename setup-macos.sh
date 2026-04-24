@@ -8,7 +8,7 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-brew install portaudio ffmpeg
+brew install portaudio
 
 if [ ! -d venv ]; then
   python3 -m venv venv

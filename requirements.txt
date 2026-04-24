@@ -1,4 +1,4 @@
-openai-whisper>=20250625
+faster-whisper>=1.2.1
 pyaudio
 pynput
 rumps

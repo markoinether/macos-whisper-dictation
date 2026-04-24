@@ -11,11 +11,13 @@ KEY_COMBINATION="${WHISPER_DICTATION_KEYS:-hyper+space}"
 MODEL_NAME="${WHISPER_DICTATION_MODEL:-turbo}"
 LANGUAGE="${WHISPER_DICTATION_LANGUAGE:-sk,en}"
 DEVICE="${WHISPER_DICTATION_DEVICE:-auto}"
+COMPUTE_TYPE="${WHISPER_DICTATION_COMPUTE_TYPE:-auto}"
 
 exec python -u whisper-dictation.py \
   --model_name "$MODEL_NAME" \
   --key_combination "$KEY_COMBINATION" \
   --language "$LANGUAGE" \
   --device "$DEVICE" \
+  --compute_type "$COMPUTE_TYPE" \
   >> "$HOME/Library/Logs/whisper-dictation/stdout.log" \
   2>> "$HOME/Library/Logs/whisper-dictation/stderr.log"

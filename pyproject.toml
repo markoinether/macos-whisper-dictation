@@ -1,14 +1,14 @@
 [tool.poetry]
 name = "whisper-dictation"
 version = "0.1.0"
-description = "Multilingual Dictation App based on OpenAI Whisper"
+description = "Multilingual Dictation App based on faster-whisper"
 authors = ["Your Name <you@example.com>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]
 python = ">=3.10,<3.13"
 pyaudio = "^0.2.13"
-openai-whisper = ">=20250625"
+faster-whisper = ">=1.2.1"
 numpy = "^2.0"
 rumps = "^0.4.0"
 pynput = "^1.8.1"
