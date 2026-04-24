@@ -1,0 +1,5 @@
+openai-whisper>=20250625
+pyaudio
+pynput
+rumps
+numpy
