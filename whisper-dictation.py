@@ -24,7 +24,9 @@ MACOS_ACCESSIBILITY_MESSAGE = (
     "and automatic typing can work. Enable it for the Python app or Terminal, "
     "then launch this command again."
 )
-DEFAULT_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else "ctrl+alt"
+DEFAULT_KEY_COMBINATION = None
+DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
+DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+s+space" if platform.system() == "Darwin" else None
 
 
 def ensure_macos_accessibility_permission():
@@ -53,6 +55,9 @@ def ensure_macos_accessibility_permission():
 
 
 def warn_for_unreliable_hotkey(key_combination):
+    if not key_combination:
+        return
+
     key_count = len([part for part in key_combination.split("+") if part.strip()])
     if key_count > 3:
         print(
@@ -371,16 +376,31 @@ class GlobalKeyListener:
         "tab": "<tab>",
     }
 
-    def __init__(self, app, key_combination):
-        self.app = app
-        self.normalized_combination = self.normalize_key_combination(key_combination)
-        self.hotkey = keyboard.HotKey(
-            keyboard.HotKey.parse(self.normalized_combination),
-            self.app.toggle,
-        )
+    def __init__(self, hotkeys):
+        self.hotkeys = []
+        seen_hotkeys = {}
+        for label, key_combination, callback in hotkeys:
+            normalized_combination = self.normalize_key_combination(key_combination)
+            parsed_keys = frozenset(keyboard.HotKey.parse(normalized_combination))
+            if parsed_keys in seen_hotkeys:
+                raise ValueError(
+                    f"Duplicate hotkey for {label} and {seen_hotkeys[parsed_keys]}: "
+                    f"{normalized_combination}"
+                )
+            seen_hotkeys[parsed_keys] = label
+            self.hotkeys.append(
+                {
+                    "label": label,
+                    "combination": normalized_combination,
+                    "keys": set(parsed_keys),
+                    "callback": callback,
+                    "cleanup_needed": self.requires_space_cleanup(normalized_combination),
+                    "active": False,
+                }
+            )
+        self.pressed_keys = set()
         self.listener = None
         self.controller = keyboard.Controller()
-        self.cleanup_needed = self.requires_space_cleanup(self.normalized_combination)
 
     def normalize_key_combination(self, key_combination):
         normalized_parts = []
@@ -396,15 +416,11 @@ class GlobalKeyListener:
         return len(parts) == 2 and set(parts) == {"<alt>", "<space>"}
 
     def start(self):
-        print(f"Using global hotkey: {self.normalized_combination}", flush=True)
-        original_activate = self.hotkey._on_activate
-
-        def activate_with_cleanup():
-            original_activate()
-            if self.cleanup_needed:
-                threading.Thread(target=self._remove_trigger_character, daemon=True).start()
-
-        self.hotkey._on_activate = activate_with_cleanup
+        for hotkey in self.hotkeys:
+            print(
+                f"Using global hotkey ({hotkey['label']}): {hotkey['combination']}",
+                flush=True,
+            )
         self.listener = keyboard.Listener(
             on_press=self._on_press,
             on_release=self._on_release,
@@ -413,13 +429,33 @@ class GlobalKeyListener:
 
     def _on_press(self, key):
         try:
-            self.hotkey.press(self.listener.canonical(key))
+            canonical_key = self.listener.canonical(key)
+            self.pressed_keys.add(canonical_key)
+            matches = [
+                hotkey for hotkey in self.hotkeys
+                if hotkey["keys"].issubset(self.pressed_keys)
+            ]
+            if not matches:
+                return
+
+            hotkey = max(matches, key=lambda item: len(item["keys"]))
+            if hotkey["active"]:
+                return
+
+            hotkey["active"] = True
+            hotkey["callback"]()
+            if hotkey["cleanup_needed"]:
+                threading.Thread(target=self._remove_trigger_character, daemon=True).start()
         except Exception as exc:
             print(f"Hotkey press handling failed: {exc}", flush=True)
 
     def _on_release(self, key):
         try:
-            self.hotkey.release(self.listener.canonical(key))
+            canonical_key = self.listener.canonical(key)
+            self.pressed_keys.discard(canonical_key)
+            for hotkey in self.hotkeys:
+                if canonical_key in hotkey["keys"]:
+                    hotkey["active"] = False
         except Exception as exc:
             print(f"Hotkey release handling failed: {exc}", flush=True)
 
@@ -494,15 +530,24 @@ class StatusBarApp(rumps.App):
             self.menu[lang].set_callback(self.change_language if lang != self.current_language else None)
 
     @rumps.clicked('Start Recording')
-    def start_app(self, _):
+    def start_app(self, _, language_override=None):
         if self.processing:
             print("Still transcribing previous recording.", flush=True)
             return
 
-        if not self.recorder.start(self.current_language, self.languages):
+        if language_override is None:
+            language = self.current_language
+            allowed_languages = self.languages
+            mode = "auto" if allowed_languages and len(allowed_languages) > 1 else language
+        else:
+            language = language_override
+            allowed_languages = None
+            mode = language_override
+
+        if not self.recorder.start(language, allowed_languages):
             return
 
-        print('Listening...', flush=True)
+        print(f"Listening ({mode})...", flush=True)
         self.started = True
         self.processing = False
         self.menu['Start Recording'].set_callback(None)
@@ -536,8 +581,8 @@ class StatusBarApp(rumps.App):
             except queue.Empty:
                 return
 
-            if action == "toggle":
-                self._toggle_now()
+            if isinstance(action, tuple) and action[0] == "toggle":
+                self._toggle_now(action[1])
             elif isinstance(action, tuple) and action[0] == "recording_finished":
                 self._recording_finished_now(action[1])
 
@@ -550,8 +595,8 @@ class StatusBarApp(rumps.App):
             self.elapsed_time = int(time.time() - self.start_time)
             self.title = self.RECORDING_TITLE
 
-    def toggle(self):
-        self.actions.put("toggle")
+    def toggle(self, language_override=None):
+        self.actions.put(("toggle", language_override))
 
     def recording_finished(self, status):
         self.actions.put(("recording_finished", status))
@@ -567,7 +612,7 @@ class StatusBarApp(rumps.App):
         if status != "finished":
             print(f"Recording ended with status: {status}", flush=True)
 
-    def _toggle_now(self):
+    def _toggle_now(self, language_override=None):
         if self.processing:
             print("Ignored shortcut while transcribing.", flush=True)
             return
@@ -575,14 +620,14 @@ class StatusBarApp(rumps.App):
         if self.started:
             self.stop_app(None)
         else:
-            self.start_app(None)
+            self.start_app(None, language_override)
 
 
 def parse_args():
     models = available_models()
     parser = argparse.ArgumentParser(
-        description='Dictation app using the OpenAI whisper ASR model. By default the keyboard shortcut hyper+space '
-        'starts and stops dictation')
+        description='Dictation app using the OpenAI whisper ASR model. By default hyper+space records English '
+        'and hyper+s+space records Slovak.')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
                         default='base',
@@ -593,8 +638,11 @@ def parse_args():
                         'language. Larger models improve accuracy but increase startup time, download size, and memory use. '
                         'Default: base.')
     parser.add_argument('-k', '--key_combination', type=str, default=DEFAULT_KEY_COMBINATION,
-                        help='Specify the key combination to toggle the app. Examples: hyper+space, cmd_r+shift, ctrl+shift+space. '
-                        'Default: hyper+space (macOS) or ctrl+alt (others).')
+                        help='Optional key combination for auto-language mode. Examples: hyper+a+space, cmd_r+shift.')
+    parser.add_argument('--english_key_combination', type=str, default=DEFAULT_ENGLISH_KEY_COMBINATION,
+                        help='Key combination that forces English transcription. Default: hyper+space on macOS.')
+    parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
+                        help='Key combination that forces Slovak transcription. Default: hyper+s+space on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
@@ -611,6 +659,8 @@ def parse_args():
 
     args = parser.parse_args()
     warn_for_unreliable_hotkey(args.key_combination)
+    warn_for_unreliable_hotkey(args.english_key_combination)
+    warn_for_unreliable_hotkey(args.slovak_key_combination)
 
     args.language = parse_language_list(args.language)
 
@@ -644,7 +694,21 @@ def main():
         listener = keyboard.Listener(on_press=key_listener.on_key_press, on_release=key_listener.on_key_release)
         listener.start()
     else:
-        key_listener = GlobalKeyListener(app, args.key_combination)
+        hotkeys = []
+        if args.key_combination:
+            hotkeys.append(("auto", args.key_combination, app.toggle))
+        if args.english_key_combination:
+            hotkeys.append(
+                ("English", args.english_key_combination, lambda: app.toggle("en"))
+            )
+        if args.slovak_key_combination:
+            hotkeys.append(
+                ("Slovak", args.slovak_key_combination, lambda: app.toggle("sk"))
+            )
+        if not hotkeys:
+            raise ValueError("At least one hotkey must be configured.")
+
+        key_listener = GlobalKeyListener(hotkeys)
         key_listener.start()
 
     print("Running... ", flush=True)

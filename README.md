@@ -4,7 +4,9 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 
 ## Current Defaults
 
-- Trigger: `hyper+space`
+- English trigger: `hyper+space`
+- Slovak trigger: `hyper+s+space`
+- Optional auto-language trigger: configure `--key_combination` separately
 - `hyper` means `cmd+ctrl+alt`
 - Model: `turbo`
 - Languages: `sk,en`
@@ -47,10 +49,16 @@ Fallback launch:
 ./launch-macos.command
 ```
 
-Direct CLI launch:
+Auto-language direct CLI launch with a separate auto shortcut:
 
 ```bash
-./run.sh --model_name turbo --key_combination hyper+space --language sk,en --device auto
+./run.sh --model_name turbo --key_combination hyper+a+space --language sk,en --device auto
+```
+
+Default language-specific direct CLI launch:
+
+```bash
+./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+s+space --language sk,en --device auto
 ```
 
 ## Permissions
@@ -90,7 +98,8 @@ Do not use `launch-macos.command` as the login item unless you specifically want
 Environment variables used by the app launcher:
 
 ```bash
-WHISPER_DICTATION_KEYS="hyper+space"
+WHISPER_DICTATION_ENGLISH_KEYS="hyper+space"
+WHISPER_DICTATION_SLOVAK_KEYS="hyper+s+space"
 WHISPER_DICTATION_MODEL="turbo"
 WHISPER_DICTATION_LANGUAGE="sk,en"
 WHISPER_DICTATION_DEVICE="auto"
@@ -107,7 +116,7 @@ WHISPER_DICTATION_MODEL="small" open "Whisper Dictation.app"
 For the command launcher:
 
 ```bash
-WHISPER_DICTATION_KEYS="cmd_r+shift" ./launch-macos.command
+WHISPER_DICTATION_ENGLISH_KEYS="cmd_r+shift" WHISPER_DICTATION_SLOVAK_KEYS="cmd_r+s+shift" ./launch-macos.command
 ```
 
 ## Models
@@ -128,17 +137,18 @@ Available OpenAI Whisper models depend on the installed `openai-whisper` package
 1. The global hotkey toggles recording.
 2. Audio is captured from the default microphone at 16 kHz mono.
 3. Audio is converted from `int16` samples to normalized `float32`.
-4. If multiple languages are configured, the app detects among the allowlist.
-5. Whisper transcribes with the selected language.
-6. Likely silence/hallucination output is discarded.
-7. Slovak output has diacritics stripped.
-8. Text is copied to the clipboard and typed into the active application.
+4. `hyper+space` forces English and skips language detection.
+5. `hyper+s+space` forces Slovak and skips language detection.
+6. Menu/manual auto mode keeps the configured allowlist logic: with `sk,en`, the app detects between Slovak and English, then transcribes once with the selected language.
+7. Likely silence/hallucination output is discarded.
+8. Slovak output has diacritics stripped.
+9. Text is copied to the clipboard and typed into the active application.
 
 ## Speed Notes
 
 Fastest simple options:
 
-- Use one fixed language such as `sk` or `en` to skip language detection.
+- Use the default language-specific hotkeys to skip language detection.
 - Use a smaller model such as `small` or `base`.
 - Keep `--device auto` on Apple Silicon so PyTorch can use MPS.
 

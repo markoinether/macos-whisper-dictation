@@ -6,10 +6,15 @@ cd "$(dirname "$0")"
 source venv/bin/activate
 mkdir -p "$HOME/Library/Logs/whisper-dictation"
 
-# Override this at launch time if you want a different trigger:
-# WHISPER_DICTATION_KEYS='cmd_r+shift' ./launch-macos.command
-KEY_COMBINATION="${WHISPER_DICTATION_KEYS:-hyper+space}"
+# Override these at launch time if you want different triggers:
+# WHISPER_DICTATION_ENGLISH_KEYS='hyper+space' WHISPER_DICTATION_SLOVAK_KEYS='hyper+s+space' ./launch-macos.command
+ENGLISH_KEY_COMBINATION="${WHISPER_DICTATION_ENGLISH_KEYS:-hyper+space}"
+SLOVAK_KEY_COMBINATION="${WHISPER_DICTATION_SLOVAK_KEYS:-hyper+s+space}"
 
-exec python -u whisper-dictation.py --model_name turbo --key_combination "$KEY_COMBINATION" --language sk,en "$@" \
+exec python -u whisper-dictation.py \
+  --model_name turbo \
+  --english_key_combination "$ENGLISH_KEY_COMBINATION" \
+  --slovak_key_combination "$SLOVAK_KEY_COMBINATION" \
+  --language sk,en "$@" \
   >> "$HOME/Library/Logs/whisper-dictation/stdout.log" \
   2>> "$HOME/Library/Logs/whisper-dictation/stderr.log"
