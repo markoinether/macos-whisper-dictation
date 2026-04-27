@@ -1,6 +1,6 @@
 # Whisper Dictation
 
-Offline macOS dictation using faster-whisper/CTranslate2 with Whisper models. The app runs as a menu bar utility, records while toggled by a global shortcut, transcribes locally, copies the result to the clipboard, and types it into the active app.
+Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility, records while toggled by a global shortcut, transcribes locally, copies the result to the clipboard, and types it into the active app.
 
 ## Current Defaults
 
@@ -8,8 +8,7 @@ Offline macOS dictation using faster-whisper/CTranslate2 with Whisper models. Th
 - `hyper` means `cmd+ctrl+alt`
 - Model: `turbo`
 - Languages: `sk,en`
-- Device: `auto`, which prefers CUDA if CTranslate2 supports it and otherwise uses CPU
-- Compute type: `auto`, which uses `float16` on CUDA and `int8` on CPU
+- Device: `auto`, which prefers CUDA, then Apple MPS, then CPU
 - Logs: `~/Library/Logs/whisper-dictation/`
 
 ## Files
@@ -50,7 +49,7 @@ Fallback launch:
 Direct CLI launch:
 
 ```bash
-./run.sh --model_name turbo --key_combination hyper+space --language sk,en --device auto --compute_type auto
+./run.sh --model_name turbo --key_combination hyper+space --language sk,en --device auto
 ```
 
 ## Permissions
@@ -94,7 +93,6 @@ WHISPER_DICTATION_KEYS="hyper+space"
 WHISPER_DICTATION_MODEL="turbo"
 WHISPER_DICTATION_LANGUAGE="sk,en"
 WHISPER_DICTATION_DEVICE="auto"
-WHISPER_DICTATION_COMPUTE_TYPE="auto"
 ```
 
 Examples:
@@ -102,7 +100,6 @@ Examples:
 ```bash
 WHISPER_DICTATION_LANGUAGE="sk" open "Whisper Dictation.app"
 WHISPER_DICTATION_DEVICE="cpu" open "Whisper Dictation.app"
-WHISPER_DICTATION_COMPUTE_TYPE="float32" open "Whisper Dictation.app"
 WHISPER_DICTATION_MODEL="small" open "Whisper Dictation.app"
 ```
 
@@ -114,7 +111,7 @@ WHISPER_DICTATION_KEYS="cmd_r+shift" ./launch-macos.command
 
 ## Models
 
-Available model names come from `faster-whisper`. Common models:
+Available OpenAI Whisper models depend on the installed `openai-whisper` package. Common models:
 
 - `tiny.en`, `tiny`
 - `base.en`, `base`
@@ -122,7 +119,6 @@ Available model names come from `faster-whisper`. Common models:
 - `medium.en`, `medium`
 - `large-v1`, `large-v2`, `large-v3`, `large`
 - `large-v3-turbo`, `turbo`
-- `distil-large-v2`, `distil-medium.en`, `distil-small.en`, `distil-large-v3`, `distil-large-v3.5`
 
 `turbo` is the current default because it gives strong accuracy with better speed than the full large models.
 
@@ -132,7 +128,7 @@ Available model names come from `faster-whisper`. Common models:
 2. Audio is captured from the default microphone at 16 kHz mono.
 3. Audio is converted from `int16` samples to normalized `float32`.
 4. If multiple languages are configured, the app detects among the allowlist.
-5. faster-whisper transcribes with the selected language.
+5. Whisper transcribes with the selected language.
 6. Likely silence/hallucination output is discarded.
 7. Slovak output has diacritics stripped.
 8. Text is copied to the clipboard and typed into the active application.
@@ -143,7 +139,6 @@ Fastest simple options:
 
 - Use one fixed language such as `sk` or `en` to skip language detection.
 - Use a smaller model such as `small` or `base`.
-- Keep `--compute_type auto` for CPU `int8` speed.
-- Use `--compute_type float32` if CPU quantization hurts accuracy on your real samples.
+- Keep `--device auto` on Apple Silicon so PyTorch can use MPS.
 
-On Apple Silicon, faster-whisper does not use PyTorch MPS. It runs through CTranslate2 on CPU unless you are on a CUDA machine.
+For a larger performance project, evaluate `faster-whisper` against real Slovak and English samples.

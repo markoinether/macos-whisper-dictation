@@ -9,10 +9,11 @@ import subprocess
 import pyaudio
 import numpy as np
 import rumps
-import ctranslate2
+import torch
 from pynput import keyboard
-from faster_whisper import WhisperModel, available_models
-from faster_whisper.tokenizer import _LANGUAGE_CODES
+from whisper import available_models, load_model
+from whisper.audio import log_mel_spectrogram, pad_or_trim
+from whisper.tokenizer import LANGUAGES, TO_LANGUAGE_CODE
 import platform
 
 MACOS_ACCESSIBILITY_SETTINGS_URL = (
@@ -24,11 +25,6 @@ MACOS_ACCESSIBILITY_MESSAGE = (
     "then launch this command again."
 )
 DEFAULT_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else "ctrl+alt"
-LANGUAGE_NAME_ALIASES = {
-    "english": "en",
-    "slovak": "sk",
-    "slovakian": "sk",
-}
 
 
 def ensure_macos_accessibility_permission():
@@ -77,8 +73,8 @@ def parse_language_list(language_arg):
         if not language:
             continue
 
-        language = LANGUAGE_NAME_ALIASES.get(language, language)
-        if language not in _LANGUAGE_CODES:
+        language = TO_LANGUAGE_CODE.get(language, language)
+        if language not in LANGUAGES:
             invalid_languages.append(raw_language.strip())
             continue
 
@@ -98,32 +94,22 @@ def parse_language_list(language_arg):
 def resolve_device(device):
     normalized_device = device.lower()
     if normalized_device == "auto":
-        if ctranslate2.get_cuda_device_count() > 0:
+        if torch.cuda.is_available():
             return "cuda"
+        if platform.system() == "Darwin" and torch.backends.mps.is_available():
+            return "mps"
         return "cpu"
 
-    if normalized_device == "cuda" and ctranslate2.get_cuda_device_count() == 0:
-        raise ValueError("CUDA was requested, but CTranslate2 CUDA is not available in this environment.")
+    if normalized_device == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA was requested, but CUDA is not available in this environment.")
 
-    if normalized_device not in {"cpu", "cuda"}:
-        raise ValueError("Unsupported faster-whisper device. Use auto, cpu, or cuda.")
+    if normalized_device == "mps" and not torch.backends.mps.is_available():
+        raise ValueError("MPS was requested, but PyTorch MPS is not available in this environment.")
+
+    if normalized_device not in {"cpu", "cuda", "mps"}:
+        raise ValueError("Unsupported device. Use auto, cpu, cuda, or mps.")
 
     return normalized_device
-
-
-def resolve_compute_type(compute_type, device):
-    normalized_compute_type = compute_type.lower()
-    if normalized_compute_type == "auto":
-        return "float16" if device == "cuda" else "int8"
-
-    supported = ctranslate2.get_supported_compute_types(device)
-    if normalized_compute_type not in supported:
-        raise ValueError(
-            f"Compute type {compute_type!r} is not supported on {device}. "
-            f"Supported values: {', '.join(sorted(supported))}."
-        )
-
-    return normalized_compute_type
 
 
 class SpeechTranscriber:
@@ -226,13 +212,13 @@ class SpeechTranscriber:
 
     def _transcribe_with_strategy(self, audio_data, language=None, allowed_languages=None):
         if language is not None:
-            return self._transcribe(audio_data, language=language)
+            return self.model.transcribe(audio_data, language=language)
 
         if not allowed_languages:
-            return self._transcribe(audio_data)
+            return self.model.transcribe(audio_data)
 
         if len(allowed_languages) == 1:
-            return self._transcribe(audio_data, language=allowed_languages[0])
+            return self.model.transcribe(audio_data, language=allowed_languages[0])
 
         probabilities = self._detect_allowed_language(audio_data, allowed_languages)
         print(f"Language probabilities: {probabilities}", flush=True)
@@ -246,7 +232,7 @@ class SpeechTranscriber:
                 f"Primary language '{primary_language}' passed the {self.DETECT_CONFIDENCE_THRESHOLD:.0%} threshold.",
                 flush=True,
             )
-            return self._transcribe(audio_data, language=primary_language)
+            return self.model.transcribe(audio_data, language=primary_language)
 
         if detected_language == primary_language:
             print(
@@ -254,7 +240,7 @@ class SpeechTranscriber:
                 f"({primary_probability:.3f}); using primary.",
                 flush=True,
             )
-            return self._transcribe(audio_data, language=primary_language)
+            return self.model.transcribe(audio_data, language=primary_language)
 
         print(
             f"Primary language '{primary_language}' below {self.DETECT_CONFIDENCE_THRESHOLD:.0%} and "
@@ -262,39 +248,17 @@ class SpeechTranscriber:
             f"forcing '{detected_language}'.",
             flush=True,
         )
-        return self._transcribe(audio_data, language=detected_language)
-
-    def _transcribe(self, audio_data, language=None):
-        segments, info = self.model.transcribe(
-            audio_data,
-            language=language,
-            beam_size=1,
-            best_of=1,
-            vad_filter=False,
-        )
-        segments = list(segments)
-        return {
-            "language": info.language,
-            "language_probability": info.language_probability,
-            "text": "".join(segment.text for segment in segments),
-            "segments": [
-                {
-                    "start": segment.start,
-                    "end": segment.end,
-                    "text": segment.text,
-                    "avg_logprob": segment.avg_logprob,
-                    "no_speech_prob": segment.no_speech_prob,
-                }
-                for segment in segments
-            ],
-        }
+        return self.model.transcribe(audio_data, language=detected_language)
 
     def _detect_allowed_language(self, audio_data, allowed_languages):
-        _, _, all_language_probs = self.model.detect_language(audio=audio_data)
-        probabilities_by_language = dict(all_language_probs)
+        n_mels = getattr(self.model.dims, "n_mels", 80)
+        mel_segment = log_mel_spectrogram(
+            pad_or_trim(audio_data),
+            n_mels=n_mels,
+        ).to(self.model.device)
+        _, probabilities = self.model.detect_language(mel_segment)
         return {
-            language: float(probabilities_by_language.get(language, 0.0))
-            for language in allowed_languages
+            language: float(probabilities.get(language, 0.0)) for language in allowed_languages
         }
 
 class Recorder:
@@ -614,12 +578,14 @@ class StatusBarApp(rumps.App):
 def parse_args():
     models = available_models()
     parser = argparse.ArgumentParser(
-        description='Dictation app using faster-whisper ASR. By default the keyboard shortcut hyper+space '
+        description='Dictation app using the OpenAI whisper ASR model. By default the keyboard shortcut hyper+space '
         'starts and stops dictation')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
                         default='base',
                         help='Specify the whisper ASR model to use. '
+                        'To see the  most up to date list of models along with model size, memory footprint, and estimated '
+                        'transcription speed check out this [link](https://github.com/openai/whisper#available-models-and-languages). '
                         'Note that the models ending in .en are trained only on English speech and will perform better on English '
                         'language. Larger models improve accuracy but increase startup time, download size, and memory use. '
                         'Default: base.')
@@ -631,15 +597,14 @@ def parse_args():
                                  'Ignores the --key_combination argument.')
     parser.add_argument('-l', '--language', type=str, default=None,
                         help='Specify the two-letter language code (e.g., "en" for English) to improve recognition accuracy. '
-                        'This can be especially helpful for smaller model sizes. You can pass a comma-separated allowlist.')
+                        'This can be especially helpful for smaller model sizes.  To see the full list of supported languages, '
+                        'check out the official list [here](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py).')
     parser.add_argument('-t', '--max_time', type=float, default=0,
                         help='Specify the maximum recording time in seconds. '
                         'Use 0 to disable the automatic recording timeout. Default: disabled.')
     parser.add_argument('--device', type=str, default='auto',
-                        help='Device for faster-whisper inference: auto, cpu, or cuda. '
-                        'Default: auto, which prefers CUDA and otherwise uses CPU.')
-    parser.add_argument('--compute_type', type=str, default='auto',
-                        help='CTranslate2 compute type. Default: auto, which uses float16 on CUDA and int8 on CPU.')
+                        help='Device for Whisper inference: auto, cpu, cuda, or mps. '
+                        'Default: auto, which prefers CUDA, then Apple MPS, then CPU.')
 
     args = parser.parse_args()
     warn_for_unreliable_hotkey(args.key_combination)
@@ -653,7 +618,6 @@ def parse_args():
         raise ValueError('If using a model ending in .en, you cannot specify a language other than English.')
 
     args.device = resolve_device(args.device)
-    args.compute_type = resolve_compute_type(args.compute_type, args.device)
 
     return args
 
@@ -663,10 +627,10 @@ def main():
     if not ensure_macos_accessibility_permission():
         return 2
 
-    print(f"Loading faster-whisper model on {args.device} ({args.compute_type})...", flush=True)
+    print(f"Loading model on {args.device}...", flush=True)
     model_name = args.model_name
-    model = WhisperModel(model_name, device=args.device, compute_type=args.compute_type)
-    print(f"{model_name} faster-whisper model loaded", flush=True)
+    model = load_model(model_name, device=args.device)
+    print(f"{model_name} model loaded on {model.device}", flush=True)
     
     transcriber = SpeechTranscriber(model)
     recorder = Recorder(transcriber)
