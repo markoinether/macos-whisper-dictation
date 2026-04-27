@@ -6,6 +6,7 @@ import threading
 import queue
 import unicodedata
 import subprocess
+import os
 import pyaudio
 import numpy as np
 import rumps
@@ -26,7 +27,89 @@ MACOS_ACCESSIBILITY_MESSAGE = (
 )
 DEFAULT_KEY_COMBINATION = None
 DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
-DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+s+space" if platform.system() == "Darwin" else None
+DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+e" if platform.system() == "Darwin" else None
+START_SOUND = "/System/Library/Sounds/Tink.aiff"
+STOP_SOUND = "/System/Library/Sounds/Pop.aiff"
+DEFAULT_DICTIONARY_PATH = os.path.expanduser(
+    "~/Library/Application Support/whisper-dictation/dictionary.txt"
+)
+
+
+def play_sound(path):
+    if platform.system() != "Darwin" or not os.path.exists(path):
+        return
+
+    try:
+        subprocess.Popen(
+            ["afplay", path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        print(f"Could not play sound {path}: {exc}", flush=True)
+
+
+def create_status_icon(name, color):
+    if platform.system() != "Darwin":
+        return None
+
+    try:
+        import AppKit
+    except Exception as exc:
+        print(f"Could not create status icon: {exc}", flush=True)
+        return None
+
+    icon_dir = os.path.join(
+        os.path.expanduser("~"),
+        "Library",
+        "Application Support",
+        "whisper-dictation",
+    )
+    os.makedirs(icon_dir, exist_ok=True)
+    icon_path = os.path.join(icon_dir, f"status-{name}.png")
+
+    image_size = 20.0
+    dot_size = 10.0
+    origin = (image_size - dot_size) / 2.0
+    image = AppKit.NSImage.alloc().initWithSize_((image_size, image_size))
+    image.lockFocus()
+    AppKit.NSColor.clearColor().set()
+    AppKit.NSRectFill(AppKit.NSMakeRect(0, 0, image_size, image_size))
+    AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(*color).set()
+    dot = AppKit.NSBezierPath.bezierPathWithOvalInRect_(
+        AppKit.NSMakeRect(origin, origin, dot_size, dot_size)
+    )
+    dot.fill()
+    image.unlockFocus()
+
+    image_data = image.TIFFRepresentation()
+    image_rep = AppKit.NSBitmapImageRep.imageRepWithData_(image_data)
+    png_data = image_rep.representationUsingType_properties_(AppKit.NSPNGFileType, {})
+    png_data.writeToFile_atomically_(icon_path, True)
+    return icon_path
+
+
+def load_dictionary_prompt(dictionary_path):
+    if not dictionary_path:
+        return None
+
+    dictionary_path = os.path.expanduser(dictionary_path)
+    if not os.path.exists(dictionary_path):
+        return None
+
+    entries = []
+    with open(dictionary_path, "r", encoding="utf-8") as dictionary_file:
+        for line in dictionary_file:
+            entry = line.split("#", 1)[0].strip()
+            if entry:
+                entries.append(entry)
+
+    if not entries:
+        return None
+
+    prompt = "Vocabulary that may appear in this dictation: " + ", ".join(entries) + "."
+    print(f"Loaded {len(entries)} dictionary entr{'y' if len(entries) == 1 else 'ies'} from {dictionary_path}", flush=True)
+    return prompt
 
 
 def ensure_macos_accessibility_permission():
@@ -135,8 +218,9 @@ class SpeechTranscriber:
     MIN_PEAK_ENERGY = 0.020
     HIGH_NO_SPEECH_THRESHOLD = 0.70
 
-    def __init__(self, model):
+    def __init__(self, model, initial_prompt=None):
         self.model = model
+        self.initial_prompt = initial_prompt
         self.pykeyboard = keyboard.Controller()
 
     def transcribe(self, audio_data, language=None, allowed_languages=None):
@@ -217,13 +301,21 @@ class SpeechTranscriber:
 
     def _transcribe_with_strategy(self, audio_data, language=None, allowed_languages=None):
         if language is not None:
-            return self.model.transcribe(audio_data, language=language)
+            return self.model.transcribe(
+                audio_data,
+                language=language,
+                initial_prompt=self.initial_prompt,
+            )
 
         if not allowed_languages:
-            return self.model.transcribe(audio_data)
+            return self.model.transcribe(audio_data, initial_prompt=self.initial_prompt)
 
         if len(allowed_languages) == 1:
-            return self.model.transcribe(audio_data, language=allowed_languages[0])
+            return self.model.transcribe(
+                audio_data,
+                language=allowed_languages[0],
+                initial_prompt=self.initial_prompt,
+            )
 
         probabilities = self._detect_allowed_language(audio_data, allowed_languages)
         print(f"Language probabilities: {probabilities}", flush=True)
@@ -237,7 +329,11 @@ class SpeechTranscriber:
                 f"Primary language '{primary_language}' passed the {self.DETECT_CONFIDENCE_THRESHOLD:.0%} threshold.",
                 flush=True,
             )
-            return self.model.transcribe(audio_data, language=primary_language)
+            return self.model.transcribe(
+                audio_data,
+                language=primary_language,
+                initial_prompt=self.initial_prompt,
+            )
 
         if detected_language == primary_language:
             print(
@@ -245,7 +341,11 @@ class SpeechTranscriber:
                 f"({primary_probability:.3f}); using primary.",
                 flush=True,
             )
-            return self.model.transcribe(audio_data, language=primary_language)
+            return self.model.transcribe(
+                audio_data,
+                language=primary_language,
+                initial_prompt=self.initial_prompt,
+            )
 
         print(
             f"Primary language '{primary_language}' below {self.DETECT_CONFIDENCE_THRESHOLD:.0%} and "
@@ -253,7 +353,11 @@ class SpeechTranscriber:
             f"forcing '{detected_language}'.",
             flush=True,
         )
-        return self.model.transcribe(audio_data, language=detected_language)
+        return self.model.transcribe(
+            audio_data,
+            language=detected_language,
+            initial_prompt=self.initial_prompt,
+        )
 
     def _detect_allowed_language(self, audio_data, allowed_languages):
         n_mels = getattr(self.model.dims, "n_mels", 80)
@@ -488,12 +592,28 @@ class DoubleCommandKeyListener:
         pass
 
 class StatusBarApp(rumps.App):
-    IDLE_TITLE = "Dict ●"
-    RECORDING_TITLE = "Dict 🔴"
-    TRANSCRIBING_TITLE = "Dict 🟠"
+    TITLE = "Dict"
+    FALLBACK_TITLES = {
+        "idle": "Dict ●",
+        "recording": "Dict REC",
+        "transcribing": "Dict ...",
+    }
+    ICON_COLORS = {
+        "idle": (0.55, 0.55, 0.55, 1.0),
+        "recording": (0.95, 0.12, 0.10, 1.0),
+        "transcribing": (1.0, 0.55, 0.05, 1.0),
+    }
 
     def __init__(self, recorder, languages=None, max_time=None):
-        super().__init__("whisper", self.IDLE_TITLE)
+        self.status_icons = {
+            status: create_status_icon(status, color)
+            for status, color in self.ICON_COLORS.items()
+        }
+        super().__init__(
+            "whisper",
+            title=self.TITLE if self.status_icons.get("idle") else self.FALLBACK_TITLES["idle"],
+            icon=self.status_icons.get("idle"),
+        )
         self.languages = languages
         self.current_language = languages[0] if languages is not None and len(languages) == 1 else None
 
@@ -524,6 +644,14 @@ class StatusBarApp(rumps.App):
         self.clock_timer = rumps.Timer(self.update_title, 1)
         self.action_timer.start()
 
+    def set_status(self, status):
+        icon = self.status_icons.get(status)
+        if icon:
+            self.icon = icon
+            self.title = self.TITLE
+        else:
+            self.title = self.FALLBACK_TITLES[status]
+
     def change_language(self, sender):
         self.current_language = sender.title
         for lang in self.languages:
@@ -548,6 +676,7 @@ class StatusBarApp(rumps.App):
             return
 
         print(f"Listening ({mode})...", flush=True)
+        play_sound(START_SOUND)
         self.started = True
         self.processing = False
         self.menu['Start Recording'].set_callback(None)
@@ -567,7 +696,8 @@ class StatusBarApp(rumps.App):
         self.clock_timer.stop()
 
         print('Recording stopped; transcribing...', flush=True)
-        self.title = self.TRANSCRIBING_TITLE
+        play_sound(STOP_SOUND)
+        self.set_status("transcribing")
         self.started = False
         self.processing = True
         self.menu['Stop Recording'].set_callback(None)
@@ -593,7 +723,7 @@ class StatusBarApp(rumps.App):
                 return
 
             self.elapsed_time = int(time.time() - self.start_time)
-            self.title = self.RECORDING_TITLE
+            self.set_status("recording")
 
     def toggle(self, language_override=None):
         self.actions.put(("toggle", language_override))
@@ -606,7 +736,7 @@ class StatusBarApp(rumps.App):
         self.processing = False
         self.stop_at = None
         self.clock_timer.stop()
-        self.title = self.IDLE_TITLE
+        self.set_status("idle")
         self.menu['Stop Recording'].set_callback(None)
         self.menu['Start Recording'].set_callback(self.start_app)
         if status != "finished":
@@ -627,7 +757,7 @@ def parse_args():
     models = available_models()
     parser = argparse.ArgumentParser(
         description='Dictation app using the OpenAI whisper ASR model. By default hyper+space records English '
-        'and hyper+s+space records Slovak.')
+        'and hyper+e records Slovak.')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
                         default='base',
@@ -642,7 +772,7 @@ def parse_args():
     parser.add_argument('--english_key_combination', type=str, default=DEFAULT_ENGLISH_KEY_COMBINATION,
                         help='Key combination that forces English transcription. Default: hyper+space on macOS.')
     parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
-                        help='Key combination that forces Slovak transcription. Default: hyper+s+space on macOS.')
+                        help='Key combination that forces Slovak transcription. Default: hyper+e on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
@@ -656,6 +786,9 @@ def parse_args():
     parser.add_argument('--device', type=str, default='auto',
                         help='Device for Whisper inference: auto, cpu, cuda, or mps. '
                         'Default: auto, which prefers CUDA, then Apple MPS, then CPU.')
+    parser.add_argument('--dictionary_path', type=str, default=DEFAULT_DICTIONARY_PATH,
+                        help='Optional newline-delimited vocabulary file used as Whisper initial_prompt context. '
+                        f'Default: {DEFAULT_DICTIONARY_PATH}')
 
     args = parser.parse_args()
     warn_for_unreliable_hotkey(args.key_combination)
@@ -685,7 +818,7 @@ def main():
     model = load_model(model_name, device=args.device)
     print(f"{model_name} model loaded on {model.device}", flush=True)
     
-    transcriber = SpeechTranscriber(model)
+    transcriber = SpeechTranscriber(model, load_dictionary_prompt(args.dictionary_path))
     recorder = Recorder(transcriber)
     
     app = StatusBarApp(recorder, args.language, args.max_time)

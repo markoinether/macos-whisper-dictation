@@ -5,13 +5,14 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 ## Current Defaults
 
 - English trigger: `hyper+space`
-- Slovak trigger: `hyper+s+space`
+- Slovak trigger: `hyper+e`
 - Optional auto-language trigger: configure `--key_combination` separately
 - `hyper` means `cmd+ctrl+alt`
 - Model: `turbo`
 - Languages: `sk,en`
 - Device: `auto`, which prefers CUDA, then Apple MPS, then CPU
 - Menu bar status: gray dot when idle, red dot while recording, orange dot while transcribing
+- Sounds: start beep on activation, different stop beep on deactivation
 - Logs: `~/Library/Logs/whisper-dictation/`
 
 ## Files
@@ -58,7 +59,7 @@ Auto-language direct CLI launch with a separate auto shortcut:
 Default language-specific direct CLI launch:
 
 ```bash
-./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+s+space --language sk,en --device auto
+./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+e --language sk,en --device auto
 ```
 
 ## Permissions
@@ -99,10 +100,11 @@ Environment variables used by the app launcher:
 
 ```bash
 WHISPER_DICTATION_ENGLISH_KEYS="hyper+space"
-WHISPER_DICTATION_SLOVAK_KEYS="hyper+s+space"
+WHISPER_DICTATION_SLOVAK_KEYS="hyper+e"
 WHISPER_DICTATION_MODEL="turbo"
 WHISPER_DICTATION_LANGUAGE="sk,en"
 WHISPER_DICTATION_DEVICE="auto"
+WHISPER_DICTATION_DICTIONARY="$HOME/Library/Application Support/whisper-dictation/dictionary.txt"
 ```
 
 Examples:
@@ -116,7 +118,7 @@ WHISPER_DICTATION_MODEL="small" open "Whisper Dictation.app"
 For the command launcher:
 
 ```bash
-WHISPER_DICTATION_ENGLISH_KEYS="cmd_r+shift" WHISPER_DICTATION_SLOVAK_KEYS="cmd_r+s+shift" ./launch-macos.command
+WHISPER_DICTATION_ENGLISH_KEYS="cmd_r+shift" WHISPER_DICTATION_SLOVAK_KEYS="cmd_r+e" ./launch-macos.command
 ```
 
 ## Models
@@ -138,11 +140,22 @@ Available OpenAI Whisper models depend on the installed `openai-whisper` package
 2. Audio is captured from the default microphone at 16 kHz mono.
 3. Audio is converted from `int16` samples to normalized `float32`.
 4. `hyper+space` forces English and skips language detection.
-5. `hyper+s+space` forces Slovak and skips language detection.
+5. `hyper+e` forces Slovak and skips language detection.
 6. Menu/manual auto mode keeps the configured allowlist logic: with `sk,en`, the app detects between Slovak and English, then transcribes once with the selected language.
 7. Likely silence/hallucination output is discarded.
 8. Slovak output has diacritics stripped.
 9. Text is copied to the clipboard and typed into the active application.
+
+## Custom Vocabulary
+
+Add unusual words, names, or project terms one per line:
+
+```bash
+mkdir -p "$HOME/Library/Application Support/whisper-dictation"
+printf "tapir\n" >> "$HOME/Library/Application Support/whisper-dictation/dictionary.txt"
+```
+
+The app passes this list to Whisper as `initial_prompt` context. It biases recognition toward those terms, but it does not force output.
 
 ## Speed Notes
 
