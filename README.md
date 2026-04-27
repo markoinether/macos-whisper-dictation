@@ -5,7 +5,7 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 ## Current Defaults
 
 - English trigger: `hyper+space`
-- Slovak trigger: `hyper+shift+space`
+- Slovak trigger: `hyper+s`
 - Dictionary trigger: `hyper+i`
 - Optional auto-language trigger: configure `--key_combination` separately
 - `hyper` means `cmd+ctrl+alt`
@@ -60,7 +60,7 @@ Auto-language direct CLI launch with a separate auto shortcut:
 Default language-specific direct CLI launch:
 
 ```bash
-./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+shift+space --language sk,en --device auto
+./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+s --language sk,en --device auto
 ```
 
 ## Permissions
@@ -101,7 +101,7 @@ Environment variables used by the app launcher:
 
 ```bash
 WHISPER_DICTATION_ENGLISH_KEYS="hyper+space"
-WHISPER_DICTATION_SLOVAK_KEYS="hyper+shift+space"
+WHISPER_DICTATION_SLOVAK_KEYS="hyper+s"
 WHISPER_DICTATION_DICTIONARY_KEYS="hyper+i"
 WHISPER_DICTATION_MODEL="turbo"
 WHISPER_DICTATION_LANGUAGE="sk,en"
@@ -120,7 +120,7 @@ WHISPER_DICTATION_MODEL="small" open "Whisper Dictation.app"
 For the command launcher:
 
 ```bash
-WHISPER_DICTATION_ENGLISH_KEYS="cmd_r+shift" WHISPER_DICTATION_SLOVAK_KEYS="cmd_r+shift+space" ./launch-macos.command
+WHISPER_DICTATION_ENGLISH_KEYS="cmd_r+shift" WHISPER_DICTATION_SLOVAK_KEYS="cmd_r+s" ./launch-macos.command
 ```
 
 ## Models
@@ -142,7 +142,7 @@ Available OpenAI Whisper models depend on the installed `openai-whisper` package
 2. Audio is captured from the default microphone at 16 kHz mono.
 3. Audio is converted from `int16` samples to normalized `float32`.
 4. `hyper+space` forces English and skips language detection.
-5. `hyper+shift+space` forces Slovak and skips language detection.
+5. `hyper+s` forces Slovak and skips language detection.
 6. Menu/manual auto mode keeps the configured allowlist logic: with `sk,en`, the app detects between Slovak and English, then transcribes once with the selected language.
 7. Likely silence/hallucination output is discarded.
 8. Slovak output has diacritics stripped.
