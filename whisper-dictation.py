@@ -99,13 +99,13 @@ def create_status_icon(name, color):
     return icon_path
 
 
-def load_dictionary_prompt(dictionary_path):
+def load_dictionary_entries(dictionary_path):
     if not dictionary_path:
-        return None
+        return []
 
     dictionary_path = os.path.expanduser(dictionary_path)
     if not os.path.exists(dictionary_path):
-        return None
+        return []
 
     entries = []
     with open(dictionary_path, "r", encoding="utf-8") as dictionary_file:
@@ -114,12 +114,8 @@ def load_dictionary_prompt(dictionary_path):
             if entry:
                 entries.append(entry)
 
-    if not entries:
-        return None
-
-    prompt = "Vocabulary that may appear in this dictation: " + ", ".join(entries) + "."
     print(f"Loaded {len(entries)} dictionary entr{'y' if len(entries) == 1 else 'ies'} from {dictionary_path}", flush=True)
-    return prompt
+    return entries
 
 
 def ensure_dictionary_file(dictionary_path):
@@ -246,9 +242,9 @@ class SpeechTranscriber:
     MIN_PEAK_ENERGY = 0.020
     HIGH_NO_SPEECH_THRESHOLD = 0.70
 
-    def __init__(self, model, initial_prompt=None):
+    def __init__(self, model, dictionary_entries=None):
         self.model = model
-        self.initial_prompt = initial_prompt
+        self.dictionary_entries = dictionary_entries or []
         self.pykeyboard = keyboard.Controller()
 
     def transcribe(self, audio_data, language=None, allowed_languages=None):
@@ -265,6 +261,7 @@ class SpeechTranscriber:
         if not text.strip():
             print("Discarded empty text after post-processing.", flush=True)
             return
+        print(f"Output text: {text[:200]}", flush=True)
         self._copy_to_clipboard(text)
         self._type_text(text)
 
@@ -327,23 +324,44 @@ class SpeechTranscriber:
         except Exception as exc:
             print(f"Could not copy transcription to clipboard: {exc}", flush=True)
 
+    def _prompt_for_language(self, language):
+        vocabulary = ", ".join(self.dictionary_entries)
+        if language == "sk":
+            prompt = "Toto je slovensky diktat. Prepisuj iba po slovensky."
+            if vocabulary:
+                prompt += f" Mozne vyrazy: {vocabulary}."
+            return prompt
+
+        if language == "en":
+            prompt = "This is English dictation. Transcribe only in English."
+            if vocabulary:
+                prompt += f" Possible vocabulary: {vocabulary}."
+            return prompt
+
+        if vocabulary:
+            return "Possible vocabulary in this dictation: " + vocabulary + "."
+
+        return None
+
+    def _transcribe(self, audio_data, language=None):
+        return self.model.transcribe(
+            audio_data,
+            task="transcribe",
+            language=language,
+            initial_prompt=self._prompt_for_language(language),
+        )
+
     def _transcribe_with_strategy(self, audio_data, language=None, allowed_languages=None):
         if language is not None:
-            return self.model.transcribe(
-                audio_data,
-                language=language,
-                initial_prompt=self.initial_prompt,
-            )
+            print(f"Forcing transcription language: {language}", flush=True)
+            return self._transcribe(audio_data, language)
 
         if not allowed_languages:
-            return self.model.transcribe(audio_data, initial_prompt=self.initial_prompt)
+            return self._transcribe(audio_data)
 
         if len(allowed_languages) == 1:
-            return self.model.transcribe(
-                audio_data,
-                language=allowed_languages[0],
-                initial_prompt=self.initial_prompt,
-            )
+            print(f"Forcing only allowed transcription language: {allowed_languages[0]}", flush=True)
+            return self._transcribe(audio_data, allowed_languages[0])
 
         probabilities = self._detect_allowed_language(audio_data, allowed_languages)
         print(f"Language probabilities: {probabilities}", flush=True)
@@ -357,11 +375,7 @@ class SpeechTranscriber:
                 f"Primary language '{primary_language}' passed the {self.DETECT_CONFIDENCE_THRESHOLD:.0%} threshold.",
                 flush=True,
             )
-            return self.model.transcribe(
-                audio_data,
-                language=primary_language,
-                initial_prompt=self.initial_prompt,
-            )
+            return self._transcribe(audio_data, primary_language)
 
         if detected_language == primary_language:
             print(
@@ -369,11 +383,7 @@ class SpeechTranscriber:
                 f"({primary_probability:.3f}); using primary.",
                 flush=True,
             )
-            return self.model.transcribe(
-                audio_data,
-                language=primary_language,
-                initial_prompt=self.initial_prompt,
-            )
+            return self._transcribe(audio_data, primary_language)
 
         print(
             f"Primary language '{primary_language}' below {self.DETECT_CONFIDENCE_THRESHOLD:.0%} and "
@@ -381,11 +391,7 @@ class SpeechTranscriber:
             f"forcing '{detected_language}'.",
             flush=True,
         )
-        return self.model.transcribe(
-            audio_data,
-            language=detected_language,
-            initial_prompt=self.initial_prompt,
-        )
+        return self._transcribe(audio_data, detected_language)
 
     def _detect_allowed_language(self, audio_data, allowed_languages):
         n_mels = getattr(self.model.dims, "n_mels", 80)
@@ -937,7 +943,7 @@ def main():
     print(f"{model_name} model loaded on {model.device}", flush=True)
     
     dictionary_path = ensure_dictionary_file(args.dictionary_path)
-    transcriber = SpeechTranscriber(model, load_dictionary_prompt(dictionary_path))
+    transcriber = SpeechTranscriber(model, load_dictionary_entries(dictionary_path))
     recorder = Recorder(transcriber)
     
     app = StatusBarApp(recorder, args.language, args.max_time, dictionary_path)
