@@ -6,7 +6,7 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 
 - English trigger: `hyper+space`
 - Slovak trigger: `hyper+shift+space`
-- Dictionary trigger: `hyper+space+backspace`
+- Dictionary trigger: `hyper+i`
 - Optional auto-language trigger: configure `--key_combination` separately
 - `hyper` means `cmd+ctrl+alt`
 - Model: `turbo`
@@ -102,7 +102,7 @@ Environment variables used by the app launcher:
 ```bash
 WHISPER_DICTATION_ENGLISH_KEYS="hyper+space"
 WHISPER_DICTATION_SLOVAK_KEYS="hyper+shift+space"
-WHISPER_DICTATION_DICTIONARY_KEYS="hyper+space+backspace"
+WHISPER_DICTATION_DICTIONARY_KEYS="hyper+i"
 WHISPER_DICTATION_MODEL="turbo"
 WHISPER_DICTATION_LANGUAGE="sk,en"
 WHISPER_DICTATION_DEVICE="auto"
@@ -161,7 +161,7 @@ printf "tapir\n" >> "$HOME/Library/Application Support/whisper-dictation/diction
 
 The app passes this list to Whisper as `initial_prompt` context. It biases recognition toward those terms, but it does not force output.
 
-Open this file from the menu bar app with `hyper+space+backspace`.
+Open this file from the menu bar app with `hyper+i`.
 
 ## Speed Notes
 

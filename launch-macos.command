@@ -10,7 +10,7 @@ mkdir -p "$HOME/Library/Logs/whisper-dictation"
 # WHISPER_DICTATION_ENGLISH_KEYS='hyper+space' WHISPER_DICTATION_SLOVAK_KEYS='hyper+shift+space' ./launch-macos.command
 ENGLISH_KEY_COMBINATION="${WHISPER_DICTATION_ENGLISH_KEYS:-hyper+space}"
 SLOVAK_KEY_COMBINATION="${WHISPER_DICTATION_SLOVAK_KEYS:-hyper+shift+space}"
-DICTIONARY_KEY_COMBINATION="${WHISPER_DICTATION_DICTIONARY_KEYS:-hyper+space+backspace}"
+DICTIONARY_KEY_COMBINATION="${WHISPER_DICTATION_DICTIONARY_KEYS:-hyper+i}"
 DICTIONARY_PATH="${WHISPER_DICTATION_DICTIONARY:-$HOME/Library/Application Support/whisper-dictation/dictionary.txt}"
 
 exec python -u whisper-dictation.py \

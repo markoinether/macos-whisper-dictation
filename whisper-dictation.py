@@ -28,7 +28,7 @@ MACOS_ACCESSIBILITY_MESSAGE = (
 DEFAULT_KEY_COMBINATION = None
 DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
 DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+shift+space" if platform.system() == "Darwin" else None
-DEFAULT_DICTIONARY_KEY_COMBINATION = "hyper+space+backspace" if platform.system() == "Darwin" else None
+DEFAULT_DICTIONARY_KEY_COMBINATION = "hyper+i" if platform.system() == "Darwin" else None
 START_SOUND = "/System/Library/Sounds/Tink.aiff"
 STOP_SOUND = "/System/Library/Sounds/Pop.aiff"
 DEFAULT_DICTIONARY_PATH = os.path.expanduser(
@@ -885,7 +885,7 @@ def parse_args():
     parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
                         help='Key combination that forces Slovak transcription. Default: hyper+shift+space on macOS.')
     parser.add_argument('--dictionary_key_combination', type=str, default=DEFAULT_DICTIONARY_KEY_COMBINATION,
-                        help='Key combination that opens the custom vocabulary file. Default: hyper+space+backspace on macOS.')
+                        help='Key combination that opens the custom vocabulary file. Default: hyper+i on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
