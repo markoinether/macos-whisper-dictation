@@ -28,6 +28,7 @@ MACOS_ACCESSIBILITY_MESSAGE = (
 DEFAULT_KEY_COMBINATION = None
 DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
 DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+shift+space" if platform.system() == "Darwin" else None
+DEFAULT_DICTIONARY_KEY_COMBINATION = "hyper+space+backspace" if platform.system() == "Darwin" else None
 START_SOUND = "/System/Library/Sounds/Tink.aiff"
 STOP_SOUND = "/System/Library/Sounds/Pop.aiff"
 DEFAULT_DICTIONARY_PATH = os.path.expanduser(
@@ -119,6 +120,24 @@ def load_dictionary_prompt(dictionary_path):
     prompt = "Vocabulary that may appear in this dictation: " + ", ".join(entries) + "."
     print(f"Loaded {len(entries)} dictionary entr{'y' if len(entries) == 1 else 'ies'} from {dictionary_path}", flush=True)
     return prompt
+
+
+def ensure_dictionary_file(dictionary_path):
+    dictionary_path = os.path.expanduser(dictionary_path)
+    os.makedirs(os.path.dirname(dictionary_path), exist_ok=True)
+    if not os.path.exists(dictionary_path):
+        with open(dictionary_path, "w", encoding="utf-8"):
+            pass
+    return dictionary_path
+
+
+def open_dictionary_file(dictionary_path):
+    dictionary_path = ensure_dictionary_file(dictionary_path)
+    try:
+        subprocess.run(["open", dictionary_path], check=False)
+        print(f"Opened dictionary file: {dictionary_path}", flush=True)
+    except Exception as exc:
+        print(f"Could not open dictionary file {dictionary_path}: {exc}", flush=True)
 
 
 def ensure_macos_accessibility_permission():
@@ -484,10 +503,13 @@ class GlobalKeyListener:
         "shift_l": "<shift_l>",
         "shift_r": "<shift_r>",
         "space": "<space>",
+        "backspace": "<backspace>",
+        "delete": "<backspace>",
         "enter": "<enter>",
         "return": "<enter>",
         "tab": "<tab>",
     }
+    PREFIX_DELAY_SECONDS = 0.18
 
     def __init__(self, hotkeys):
         self.hotkeys = []
@@ -509,7 +531,12 @@ class GlobalKeyListener:
                     "callback": callback,
                     "cleanup_needed": self.requires_space_cleanup(normalized_combination),
                     "active": False,
+                    "pending_timer": None,
                 }
+            )
+        for hotkey in self.hotkeys:
+            hotkey["prefix_of_longer"] = any(
+                hotkey["keys"] < other["keys"] for other in self.hotkeys
             )
         self.pressed_keys = set()
         self.listener = None
@@ -552,19 +579,68 @@ class GlobalKeyListener:
                 return
 
             hotkey = max(matches, key=lambda item: len(item["keys"]))
+            self._cancel_shorter_pending_hotkeys(hotkey)
             if hotkey["active"]:
                 return
 
+            if hotkey["prefix_of_longer"]:
+                self._schedule_pending_activation(hotkey)
+                return
+
+            self._activate_hotkey(hotkey)
+        except Exception as exc:
+            print(f"Hotkey press handling failed: {exc}", flush=True)
+
+    def _schedule_pending_activation(self, hotkey):
+        if hotkey["pending_timer"] is not None:
+            return
+
+        timer = threading.Timer(
+            self.PREFIX_DELAY_SECONDS,
+            self._activate_pending_hotkey,
+            args=(hotkey,),
+        )
+        hotkey["pending_timer"] = timer
+        timer.daemon = True
+        timer.start()
+
+    def _activate_pending_hotkey(self, hotkey):
+        try:
+            if hotkey["keys"].issubset(self.pressed_keys):
+                self._activate_hotkey(hotkey)
+        finally:
+            hotkey["pending_timer"] = None
+
+    def _activate_hotkey(self, hotkey):
+        if hotkey["active"]:
+            return
+
+        try:
             hotkey["active"] = True
             hotkey["callback"]()
             if hotkey["cleanup_needed"]:
                 threading.Thread(target=self._remove_trigger_character, daemon=True).start()
         except Exception as exc:
-            print(f"Hotkey press handling failed: {exc}", flush=True)
+            print(f"Hotkey activation failed: {exc}", flush=True)
+
+    def _cancel_pending_hotkey(self, hotkey):
+        timer = hotkey.get("pending_timer")
+        if timer is not None:
+            timer.cancel()
+            hotkey["pending_timer"] = None
+
+    def _cancel_shorter_pending_hotkeys(self, active_hotkey):
+        for hotkey in self.hotkeys:
+            if hotkey is not active_hotkey and hotkey["keys"] < active_hotkey["keys"]:
+                self._cancel_pending_hotkey(hotkey)
 
     def _on_release(self, key):
         try:
             canonical_key = self.listener.canonical(key)
+            for hotkey in self.hotkeys:
+                if canonical_key in hotkey["keys"] and hotkey.get("pending_timer") is not None:
+                    self._cancel_pending_hotkey(hotkey)
+                    self._activate_hotkey(hotkey)
             self.pressed_keys.discard(canonical_key)
             for hotkey in self.hotkeys:
                 if canonical_key in hotkey["keys"]:
@@ -613,7 +689,7 @@ class StatusBarApp(rumps.App):
         "transcribing": (1.0, 0.55, 0.05, 1.0),
     }
 
-    def __init__(self, recorder, languages=None, max_time=None):
+    def __init__(self, recorder, languages=None, max_time=None, dictionary_path=None):
         self.status_icons = {
             status: create_status_icon(status, color)
             for status, color in self.ICON_COLORS.items()
@@ -629,6 +705,7 @@ class StatusBarApp(rumps.App):
         menu = [
             'Start Recording',
             'Stop Recording',
+            'Open Dictionary',
             None,
         ]
 
@@ -645,6 +722,7 @@ class StatusBarApp(rumps.App):
         self.processing = False
         self.recorder = recorder
         self.recorder.on_finished = self.recording_finished
+        self.dictionary_path = dictionary_path
         self.max_time = max_time
         self.stop_at = None
         self.elapsed_time = 0
@@ -740,6 +818,8 @@ class StatusBarApp(rumps.App):
                 self._toggle_now(action[1])
             elif isinstance(action, tuple) and action[0] == "recording_finished":
                 self._recording_finished_now(action[1])
+            elif isinstance(action, tuple) and action[0] == "open_dictionary":
+                open_dictionary_file(self.dictionary_path)
 
     def update_title(self, _):
         if self.started:
@@ -755,6 +835,13 @@ class StatusBarApp(rumps.App):
 
     def recording_finished(self, status):
         self.actions.put(("recording_finished", status))
+
+    def open_dictionary(self):
+        self.actions.put(("open_dictionary", None))
+
+    @rumps.clicked('Open Dictionary')
+    def open_dictionary_menu(self, _):
+        self.open_dictionary()
 
     def _recording_finished_now(self, status):
         self.started = False
@@ -797,6 +884,8 @@ def parse_args():
                         help='Key combination that forces English transcription. Default: hyper+space on macOS.')
     parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
                         help='Key combination that forces Slovak transcription. Default: hyper+shift+space on macOS.')
+    parser.add_argument('--dictionary_key_combination', type=str, default=DEFAULT_DICTIONARY_KEY_COMBINATION,
+                        help='Key combination that opens the custom vocabulary file. Default: hyper+space+backspace on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
@@ -818,6 +907,7 @@ def parse_args():
     warn_for_unreliable_hotkey(args.key_combination)
     warn_for_unreliable_hotkey(args.english_key_combination)
     warn_for_unreliable_hotkey(args.slovak_key_combination)
+    warn_for_unreliable_hotkey(args.dictionary_key_combination)
 
     args.language = parse_language_list(args.language)
 
@@ -846,10 +936,11 @@ def main():
     model = load_model(model_name, device=args.device)
     print(f"{model_name} model loaded on {model.device}", flush=True)
     
-    transcriber = SpeechTranscriber(model, load_dictionary_prompt(args.dictionary_path))
+    dictionary_path = ensure_dictionary_file(args.dictionary_path)
+    transcriber = SpeechTranscriber(model, load_dictionary_prompt(dictionary_path))
     recorder = Recorder(transcriber)
     
-    app = StatusBarApp(recorder, args.language, args.max_time)
+    app = StatusBarApp(recorder, args.language, args.max_time, dictionary_path)
     if args.k_double_cmd:
         key_listener = DoubleCommandKeyListener(app)
         listener = keyboard.Listener(on_press=key_listener.on_key_press, on_release=key_listener.on_key_release)
@@ -865,6 +956,10 @@ def main():
         if args.slovak_key_combination:
             hotkeys.append(
                 ("Slovak", args.slovak_key_combination, lambda: app.toggle("sk"))
+            )
+        if args.dictionary_key_combination:
+            hotkeys.append(
+                ("Dictionary", args.dictionary_key_combination, app.open_dictionary)
             )
         if not hotkeys:
             raise ValueError("At least one hotkey must be configured.")
