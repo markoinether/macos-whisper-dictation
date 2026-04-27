@@ -1,4 +1,4 @@
-# Whisper Dictation
+# macOS Whisper Dictation
 
 Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility, records while toggled by a global shortcut, transcribes locally, copies the result to the clipboard, and types it into the active app.
 
@@ -9,6 +9,7 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 - Model: `turbo`
 - Languages: `sk,en`
 - Device: `auto`, which prefers CUDA, then Apple MPS, then CPU
+- Menu bar status: gray dot when idle, red dot while recording, orange dot while transcribing
 - Logs: `~/Library/Logs/whisper-dictation/`
 
 ## Files

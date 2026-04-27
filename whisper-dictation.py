@@ -452,8 +452,12 @@ class DoubleCommandKeyListener:
         pass
 
 class StatusBarApp(rumps.App):
+    IDLE_TITLE = "●"
+    RECORDING_TITLE = "🔴"
+    TRANSCRIBING_TITLE = "🟠"
+
     def __init__(self, recorder, languages=None, max_time=None):
-        super().__init__("whisper", "Whisper")
+        super().__init__("whisper", self.IDLE_TITLE)
         self.languages = languages
         self.current_language = languages[0] if languages is not None and len(languages) == 1 else None
 
@@ -518,7 +522,7 @@ class StatusBarApp(rumps.App):
         self.clock_timer.stop()
 
         print('Recording stopped; transcribing...', flush=True)
-        self.title = "Whisper transcribing"
+        self.title = self.TRANSCRIBING_TITLE
         self.started = False
         self.processing = True
         self.menu['Stop Recording'].set_callback(None)
@@ -544,8 +548,7 @@ class StatusBarApp(rumps.App):
                 return
 
             self.elapsed_time = int(time.time() - self.start_time)
-            minutes, seconds = divmod(self.elapsed_time, 60)
-            self.title = f"Whisper {minutes:02d}:{seconds:02d}"
+            self.title = self.RECORDING_TITLE
 
     def toggle(self):
         self.actions.put("toggle")
@@ -558,7 +561,7 @@ class StatusBarApp(rumps.App):
         self.processing = False
         self.stop_at = None
         self.clock_timer.stop()
-        self.title = "Whisper"
+        self.title = self.IDLE_TITLE
         self.menu['Stop Recording'].set_callback(None)
         self.menu['Start Recording'].set_callback(self.start_app)
         if status != "finished":
