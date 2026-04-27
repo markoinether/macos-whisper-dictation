@@ -452,9 +452,9 @@ class DoubleCommandKeyListener:
         pass
 
 class StatusBarApp(rumps.App):
-    IDLE_TITLE = "●"
-    RECORDING_TITLE = "🔴"
-    TRANSCRIBING_TITLE = "🟠"
+    IDLE_TITLE = "Dict ●"
+    RECORDING_TITLE = "Dict 🔴"
+    TRANSCRIBING_TITLE = "Dict 🟠"
 
     def __init__(self, recorder, languages=None, max_time=None):
         super().__init__("whisper", self.IDLE_TITLE)
