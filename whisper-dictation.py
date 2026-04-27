@@ -27,12 +27,14 @@ MACOS_ACCESSIBILITY_MESSAGE = (
 )
 DEFAULT_KEY_COMBINATION = None
 DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
-DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+e" if platform.system() == "Darwin" else None
+DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+shift+space" if platform.system() == "Darwin" else None
 START_SOUND = "/System/Library/Sounds/Tink.aiff"
 STOP_SOUND = "/System/Library/Sounds/Pop.aiff"
 DEFAULT_DICTIONARY_PATH = os.path.expanduser(
     "~/Library/Application Support/whisper-dictation/dictionary.txt"
 )
+PENDING_START_ENV = "WHISPER_DICTATION_PENDING_START_LANGUAGE"
+PENDING_AUTO_VALUE = "__AUTO__"
 
 
 def play_sound(path):
@@ -47,6 +49,13 @@ def play_sound(path):
         )
     except Exception as exc:
         print(f"Could not play sound {path}: {exc}", flush=True)
+
+
+def restart_for_recording(language_override):
+    env = os.environ.copy()
+    env[PENDING_START_ENV] = language_override if language_override is not None else PENDING_AUTO_VALUE
+    print("Canceling active transcription by restarting the app process.", flush=True)
+    os.execvpe(sys.executable, [sys.executable] + sys.argv, env)
 
 
 def create_status_icon(name, color):
@@ -642,6 +651,8 @@ class StatusBarApp(rumps.App):
         self.actions = queue.Queue()
         self.action_timer = rumps.Timer(self._drain_actions, 0.1)
         self.clock_timer = rumps.Timer(self.update_title, 1)
+        self.pending_start_timer = None
+        self.pending_start_language = None
         self.action_timer.start()
 
     def set_status(self, status):
@@ -651,6 +662,20 @@ class StatusBarApp(rumps.App):
             self.title = self.TITLE
         else:
             self.title = self.FALLBACK_TITLES[status]
+
+    def schedule_start(self, language_override=None):
+        self.pending_start_language = language_override
+        self.pending_start_timer = rumps.Timer(self._start_pending_recording, 0.5)
+        self.pending_start_timer.start()
+
+    def _start_pending_recording(self, _):
+        if self.pending_start_timer is not None:
+            self.pending_start_timer.stop()
+            self.pending_start_timer = None
+
+        language_override = self.pending_start_language
+        self.pending_start_language = None
+        self.start_app(None, language_override)
 
     def change_language(self, sender):
         self.current_language = sender.title
@@ -744,8 +769,7 @@ class StatusBarApp(rumps.App):
 
     def _toggle_now(self, language_override=None):
         if self.processing:
-            print("Ignored shortcut while transcribing.", flush=True)
-            return
+            restart_for_recording(language_override)
 
         if self.started:
             self.stop_app(None)
@@ -757,7 +781,7 @@ def parse_args():
     models = available_models()
     parser = argparse.ArgumentParser(
         description='Dictation app using the OpenAI whisper ASR model. By default hyper+space records English '
-        'and hyper+e records Slovak.')
+        'and hyper+shift+space records Slovak.')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
                         default='base',
@@ -772,7 +796,7 @@ def parse_args():
     parser.add_argument('--english_key_combination', type=str, default=DEFAULT_ENGLISH_KEY_COMBINATION,
                         help='Key combination that forces English transcription. Default: hyper+space on macOS.')
     parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
-                        help='Key combination that forces Slovak transcription. Default: hyper+e on macOS.')
+                        help='Key combination that forces Slovak transcription. Default: hyper+shift+space on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
@@ -809,6 +833,10 @@ def parse_args():
 
 
 def main():
+    pending_start_raw = os.environ.pop(PENDING_START_ENV, None)
+    pending_start_requested = pending_start_raw is not None
+    pending_start_language = None if pending_start_raw == PENDING_AUTO_VALUE else pending_start_raw
+
     args = parse_args()
     if not ensure_macos_accessibility_permission():
         return 2
@@ -843,6 +871,10 @@ def main():
 
         key_listener = GlobalKeyListener(hotkeys)
         key_listener.start()
+
+    if pending_start_requested:
+        print("Will start a replacement recording after restart.", flush=True)
+        app.schedule_start(pending_start_language)
 
     print("Running... ", flush=True)
     app.run()
