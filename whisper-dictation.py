@@ -240,7 +240,13 @@ class SpeechTranscriber:
     }
     MIN_RMS_ENERGY = 0.003
     MIN_PEAK_ENERGY = 0.020
+    SILENCE_TRIM_RMS = 0.006
+    SILENCE_TRIM_FRAME_SECONDS = 0.03
+    SILENCE_TRIM_PADDING_SECONDS = 0.35
     HIGH_NO_SPEECH_THRESHOLD = 0.70
+    BAD_SEGMENT_NO_SPEECH_THRESHOLD = 0.75
+    BAD_SEGMENT_AVG_LOGPROB_THRESHOLD = -1.20
+    BAD_SEGMENT_COMPRESSION_RATIO_THRESHOLD = 3.20
 
     def __init__(self, model, dictionary_entries=None):
         self.model = model
@@ -248,9 +254,10 @@ class SpeechTranscriber:
         self.pykeyboard = keyboard.Controller()
 
     def transcribe(self, audio_data, language=None, allowed_languages=None):
+        audio_data = self._trim_silence(audio_data)
         result = self._transcribe_with_strategy(audio_data, language, allowed_languages)
         print(f"Transcribed as: {result['language']}", flush=True)
-        text = result["text"].strip()
+        text = self._text_from_accepted_segments(audio_data, result).strip()
         if self._should_discard_result(audio_data, result, text):
             print("Discarded likely silence/hallucination.", flush=True)
             return
@@ -264,6 +271,97 @@ class SpeechTranscriber:
         print(f"Output text: {text[:200]}", flush=True)
         self._copy_to_clipboard(text)
         self._type_text(text)
+
+    def _trim_silence(self, audio_data, sample_rate=16000):
+        if len(audio_data) == 0:
+            return audio_data
+
+        frame_size = max(1, int(sample_rate * self.SILENCE_TRIM_FRAME_SECONDS))
+        frame_count = len(audio_data) // frame_size
+        if frame_count == 0:
+            return audio_data
+
+        trimmed_length = frame_count * frame_size
+        frames = audio_data[:trimmed_length].reshape(frame_count, frame_size)
+        rms_by_frame = np.sqrt(np.mean(np.square(frames), axis=1))
+        voiced_frames = np.flatnonzero(rms_by_frame >= self.SILENCE_TRIM_RMS)
+        if len(voiced_frames) == 0:
+            return audio_data
+
+        padding_frames = int(self.SILENCE_TRIM_PADDING_SECONDS / self.SILENCE_TRIM_FRAME_SECONDS)
+        start_frame = max(0, int(voiced_frames[0]) - padding_frames)
+        end_frame = min(frame_count, int(voiced_frames[-1]) + padding_frames + 1)
+        start_sample = start_frame * frame_size
+        end_sample = min(len(audio_data), end_frame * frame_size)
+
+        trimmed = audio_data[start_sample:end_sample]
+        removed_seconds = (len(audio_data) - len(trimmed)) / sample_rate
+        if removed_seconds >= 0.5:
+            print(f"Trimmed {removed_seconds:.1f}s of leading/trailing silence.", flush=True)
+        return trimmed
+
+    def _text_from_accepted_segments(self, audio_data, result, sample_rate=16000):
+        segments = result.get("segments") or []
+        if not segments:
+            return result.get("text", "")
+
+        accepted_text = []
+        rejected_count = 0
+        for segment in segments:
+            segment_text = (segment.get("text") or "").strip()
+            if not segment_text:
+                continue
+
+            rejection_reason = self._segment_rejection_reason(audio_data, segment, segment_text, result.get("language"), sample_rate)
+            if rejection_reason:
+                rejected_count += 1
+                print(f"Discarded segment as {rejection_reason}: {segment_text[:120]!r}", flush=True)
+                continue
+
+            accepted_text.append(segment_text)
+
+        if rejected_count:
+            print(f"Accepted {len(accepted_text)} segment(s), discarded {rejected_count}.", flush=True)
+
+        if not accepted_text:
+            return ""
+
+        return " ".join(accepted_text)
+
+    def _segment_rejection_reason(self, audio_data, segment, text, language, sample_rate):
+        normalized_text = self._normalize_for_match(text)
+        if not normalized_text or normalized_text in self.HALLUCINATIONS:
+            return "empty or known hallucination"
+
+        if language in {"en", "sk"} and self._contains_unexpected_script(text):
+            return "unexpected script characters"
+
+        no_speech_prob = float(segment.get("no_speech_prob", 0.0) or 0.0)
+        avg_logprob = float(segment.get("avg_logprob", 0.0) or 0.0)
+        compression_ratio = float(segment.get("compression_ratio", 0.0) or 0.0)
+        segment_rms = self._segment_rms(audio_data, segment, sample_rate)
+
+        if no_speech_prob >= self.BAD_SEGMENT_NO_SPEECH_THRESHOLD:
+            return f"high no_speech_prob={no_speech_prob:.3f}"
+        if avg_logprob <= self.BAD_SEGMENT_AVG_LOGPROB_THRESHOLD:
+            return f"low avg_logprob={avg_logprob:.3f}"
+        if compression_ratio >= self.BAD_SEGMENT_COMPRESSION_RATIO_THRESHOLD:
+            return f"high compression_ratio={compression_ratio:.3f}"
+        if segment_rms < self.MIN_RMS_ENERGY and (no_speech_prob >= 0.45 or avg_logprob <= -0.80):
+            return f"quiet low-confidence audio rms={segment_rms:.4f}"
+
+        return None
+
+    def _segment_rms(self, audio_data, segment, sample_rate):
+        start = max(0, int(float(segment.get("start", 0.0) or 0.0) * sample_rate))
+        end = min(len(audio_data), int(float(segment.get("end", 0.0) or 0.0) * sample_rate))
+        if end <= start:
+            return 0.0
+        segment_audio = audio_data[start:end]
+        return float(np.sqrt(np.mean(np.square(segment_audio)))) if len(segment_audio) else 0.0
+
+    def _contains_unexpected_script(self, text):
+        return bool(re.search(r"[\u0400-\u052f\u2e80-\u9fff\uac00-\ud7af]", text))
 
     def _type_text(self, text):
         is_first = True
@@ -349,6 +447,8 @@ class SpeechTranscriber:
             task="transcribe",
             language=language,
             initial_prompt=self._prompt_for_language(language),
+            temperature=0.0,
+            condition_on_previous_text=False,
         )
 
     def _transcribe_with_strategy(self, audio_data, language=None, allowed_languages=None):

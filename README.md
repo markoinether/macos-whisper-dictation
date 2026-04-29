@@ -141,12 +141,15 @@ Available OpenAI Whisper models depend on the installed `openai-whisper` package
 1. The global hotkey toggles recording.
 2. Audio is captured from the default microphone at 16 kHz mono.
 3. Audio is converted from `int16` samples to normalized `float32`.
-4. `hyper+space` forces English and skips language detection.
-5. `hyper+s` forces Slovak and skips language detection.
-6. Menu/manual auto mode keeps the configured allowlist logic: with `sk,en`, the app detects between Slovak and English, then transcribes once with the selected language.
-7. Likely silence/hallucination output is discarded.
-8. Slovak output has diacritics stripped.
-9. Text is copied to the clipboard and typed into the active application.
+4. Leading and trailing silence is trimmed before transcription.
+5. `hyper+space` forces English and skips language detection.
+6. `hyper+s` forces Slovak and skips language detection.
+7. Menu/manual auto mode keeps the configured allowlist logic: with `sk,en`, the app detects between Slovak and English, then transcribes once with the selected language.
+8. Whisper runs deterministically and does not condition each segment on previous generated text.
+9. Low-confidence, high-silence, over-compressed, or unexpected-script segments are discarded.
+10. Likely silence/hallucination output is discarded.
+11. Slovak output has diacritics stripped.
+12. Text is copied to the clipboard and typed into the active application.
 
 If a hotkey is pressed while transcription is already running, the app cancels that active transcription by replacing the current Python process, reloads Whisper, and automatically starts the requested replacement recording.
 
