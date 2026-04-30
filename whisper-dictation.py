@@ -977,13 +977,13 @@ def parse_args():
         'and hyper+s records Slovak.')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
-                        default='base',
+                        default='turbo',
                         help='Specify the whisper ASR model to use. '
                         'To see the  most up to date list of models along with model size, memory footprint, and estimated '
                         'transcription speed check out this [link](https://github.com/openai/whisper#available-models-and-languages). '
                         'Note that the models ending in .en are trained only on English speech and will perform better on English '
                         'language. Larger models improve accuracy but increase startup time, download size, and memory use. '
-                        'Default: base.')
+                        'Default: turbo.')
     parser.add_argument('-k', '--key_combination', type=str, default=DEFAULT_KEY_COMBINATION,
                         help='Optional key combination for auto-language mode. Examples: hyper+a+space, cmd_r+shift.')
     parser.add_argument('--english_key_combination', type=str, default=DEFAULT_ENGLISH_KEY_COMBINATION,
@@ -995,10 +995,11 @@ def parse_args():
     parser.add_argument('--k_double_cmd', action='store_true',
                             help='If set, use double Right Command key press on macOS to toggle the app (double click to begin recording, single click to stop recording). '
                                  'Ignores the --key_combination argument.')
-    parser.add_argument('-l', '--language', type=str, default=None,
+    parser.add_argument('-l', '--language', type=str, default="sk,en",
                         help='Specify the two-letter language code (e.g., "en" for English) to improve recognition accuracy. '
                         'This can be especially helpful for smaller model sizes.  To see the full list of supported languages, '
-                        'check out the official list [here](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py).')
+                        'check out the official list [here](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py). '
+                        'Default: sk,en.')
     parser.add_argument('-t', '--max_time', type=float, default=0,
                         help='Specify the maximum recording time in seconds. '
                         'Use 0 to disable the automatic recording timeout. Default: disabled.')

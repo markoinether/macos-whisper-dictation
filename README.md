@@ -31,11 +31,20 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 Clone or copy this folder, then run:
 
 ```bash
-cd whisper-dictation
+cd macos-whisper-dictation
 ./setup-macos.sh
 ```
 
 The first Whisper run may download the selected model into your user cache.
+
+Clone directly from GitHub after the repository is pushed:
+
+```bash
+git clone https://github.com/markoinether/macos-whisper-dictation.git
+cd macos-whisper-dictation
+./setup-macos.sh
+open "Whisper Dictation.app"
+```
 
 ## Launch
 
@@ -62,6 +71,8 @@ Default language-specific direct CLI launch:
 ```bash
 ./run.sh --model_name turbo --english_key_combination hyper+space --slovak_key_combination hyper+s --language sk,en --device auto
 ```
+
+Running `./run.sh` with no arguments also uses the current defaults: model `turbo`, languages `sk,en`, device `auto`, English `hyper+space`, Slovak `hyper+s`, and dictionary `hyper+i`.
 
 ## Permissions
 
