@@ -7,8 +7,7 @@ cd "$APP_DIR"
 source venv/bin/activate
 mkdir -p "$HOME/Library/Logs/whisper-dictation"
 
-ENGLISH_KEY_COMBINATION="${WHISPER_DICTATION_ENGLISH_KEYS:-hyper+space}"
-SLOVAK_KEY_COMBINATION="${WHISPER_DICTATION_SLOVAK_KEYS:-hyper+s}"
+KEY_COMBINATION="${WHISPER_DICTATION_KEYS:-hyper+space}"
 DICTIONARY_KEY_COMBINATION="${WHISPER_DICTATION_DICTIONARY_KEYS:-hyper+i}"
 MODEL_NAME="${WHISPER_DICTATION_MODEL:-turbo}"
 LANGUAGE="${WHISPER_DICTATION_LANGUAGE:-sk,en}"
@@ -17,8 +16,7 @@ DICTIONARY_PATH="${WHISPER_DICTATION_DICTIONARY:-$HOME/Library/Application Suppo
 
 exec python -u whisper-dictation.py \
   --model_name "$MODEL_NAME" \
-  --english_key_combination "$ENGLISH_KEY_COMBINATION" \
-  --slovak_key_combination "$SLOVAK_KEY_COMBINATION" \
+  --key_combination "$KEY_COMBINATION" \
   --dictionary_key_combination "$DICTIONARY_KEY_COMBINATION" \
   --language "$LANGUAGE" \
   --device "$DEVICE" \

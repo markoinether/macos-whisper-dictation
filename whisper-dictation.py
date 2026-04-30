@@ -25,9 +25,9 @@ MACOS_ACCESSIBILITY_MESSAGE = (
     "and automatic typing can work. Enable it for the Python app or Terminal, "
     "then launch this command again."
 )
-DEFAULT_KEY_COMBINATION = None
-DEFAULT_ENGLISH_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else None
-DEFAULT_SLOVAK_KEY_COMBINATION = "hyper+s" if platform.system() == "Darwin" else None
+DEFAULT_KEY_COMBINATION = "hyper+space" if platform.system() == "Darwin" else "ctrl+alt"
+DEFAULT_ENGLISH_KEY_COMBINATION = None
+DEFAULT_SLOVAK_KEY_COMBINATION = None
 DEFAULT_DICTIONARY_KEY_COMBINATION = "hyper+i" if platform.system() == "Darwin" else None
 START_SOUND = "/System/Library/Sounds/Tink.aiff"
 STOP_SOUND = "/System/Library/Sounds/Pop.aiff"
@@ -967,8 +967,8 @@ class StatusBarApp(rumps.App):
 def parse_args():
     models = available_models()
     parser = argparse.ArgumentParser(
-        description='Dictation app using the OpenAI whisper ASR model. By default hyper+space records English '
-        'and hyper+s records Slovak.')
+        description='Dictation app using the OpenAI whisper ASR model. By default hyper+space toggles '
+        'auto-language dictation between Slovak and English.')
     parser.add_argument('-m', '--model_name', type=str,
                         choices=models,
                         default='turbo',
@@ -979,11 +979,11 @@ def parse_args():
                         'language. Larger models improve accuracy but increase startup time, download size, and memory use. '
                         'Default: turbo.')
     parser.add_argument('-k', '--key_combination', type=str, default=DEFAULT_KEY_COMBINATION,
-                        help='Optional key combination for auto-language mode. Examples: hyper+a+space, cmd_r+shift.')
+                        help='Key combination for auto-language mode. Default: hyper+space on macOS.')
     parser.add_argument('--english_key_combination', type=str, default=DEFAULT_ENGLISH_KEY_COMBINATION,
-                        help='Key combination that forces English transcription. Default: hyper+space on macOS.')
+                        help='Optional key combination that forces English transcription.')
     parser.add_argument('--slovak_key_combination', type=str, default=DEFAULT_SLOVAK_KEY_COMBINATION,
-                        help='Key combination that forces Slovak transcription. Default: hyper+s on macOS.')
+                        help='Optional key combination that forces Slovak transcription.')
     parser.add_argument('--dictionary_key_combination', type=str, default=DEFAULT_DICTIONARY_KEY_COMBINATION,
                         help='Key combination that opens the custom vocabulary file. Default: hyper+i on macOS.')
     parser.add_argument('--k_double_cmd', action='store_true',
