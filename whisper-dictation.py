@@ -783,11 +783,11 @@ class DoubleCommandKeyListener:
         pass
 
 class StatusBarApp(rumps.App):
-    TITLE = "Dict"
+    TITLE = "Dict: idle"
     FALLBACK_TITLES = {
-        "idle": "Dict ●",
-        "recording": "Dict REC",
-        "transcribing": "Dict ...",
+        "idle": "Dict: idle",
+        "recording": "Dict: rec",
+        "transcribing": "Dict: tx",
     }
     ICON_COLORS = {
         "idle": (0.55, 0.55, 0.55, 1.0),
@@ -796,15 +796,13 @@ class StatusBarApp(rumps.App):
     }
 
     def __init__(self, recorder, languages=None, max_time=None, dictionary_path=None):
-        self.status_icons = {
-            status: create_status_icon(status, color)
-            for status, color in self.ICON_COLORS.items()
-        }
+        self.status_icons = {}
         super().__init__(
             "whisper",
-            title=self.TITLE if self.status_icons.get("idle") else self.FALLBACK_TITLES["idle"],
-            icon=self.status_icons.get("idle"),
+            title=self.FALLBACK_TITLES["idle"],
+            icon=None,
         )
+        print("Status item initialized as text label: Dict: idle", flush=True)
         self.languages = languages
         self.current_language = languages[0] if languages is not None and len(languages) == 1 else None
 
@@ -840,12 +838,8 @@ class StatusBarApp(rumps.App):
         self.action_timer.start()
 
     def set_status(self, status):
-        icon = self.status_icons.get(status)
-        if icon:
-            self.icon = icon
-            self.title = self.TITLE
-        else:
-            self.title = self.FALLBACK_TITLES[status]
+        self.icon = None
+        self.title = self.FALLBACK_TITLES[status]
 
     def schedule_start(self, language_override=None):
         self.pending_start_language = language_override

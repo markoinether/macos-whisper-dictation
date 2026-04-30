@@ -12,7 +12,7 @@ Offline macOS dictation using OpenAI Whisper. The app runs as a menu bar utility
 - Model: `turbo`
 - Languages: `sk,en`
 - Device: `auto`, which prefers CUDA, then Apple MPS, then CPU
-- Menu bar status: gray dot when idle, red dot while recording, orange dot while transcribing
+- Menu bar status: visible text label, `Dict: idle`, `Dict: rec`, or `Dict: tx`
 - Sounds: start beep on activation, different stop beep on deactivation
 - Logs: `~/Library/Logs/whisper-dictation/`
 
@@ -37,7 +37,7 @@ cd macos-whisper-dictation
 
 The first Whisper run may download the selected model into your user cache.
 
-Clone directly from GitHub after the repository is pushed:
+Clone directly from GitHub:
 
 ```bash
 git clone https://github.com/markoinether/macos-whisper-dictation.git
