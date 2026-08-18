@@ -1,8 +1,8 @@
 [tool.poetry]
-name = "macos-whisper-dictation"
+name = "whisper-dictation"
 version = "0.1.0"
-description = "Offline macOS menu bar dictation app based on OpenAI Whisper"
-authors = ["Marko <37876756+markoinether@users.noreply.github.com>"]
+description = "Multilingual Dictation App based on OpenAI Whisper"
+authors = ["Your Name <you@example.com>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]

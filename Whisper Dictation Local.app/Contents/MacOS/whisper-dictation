@@ -1,0 +1,51 @@
+#!/bin/zsh
+set -euo pipefail
+
+APP_DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$APP_DIR"
+
+source venv/bin/activate
+LOG_DIR="$HOME/Library/Logs/whisper-dictation"
+mkdir -p "$LOG_DIR"
+
+rotate_log() {
+  local path="$1"
+  local max_bytes="${2:-1048576}"
+  if [[ -f "$path" ]]; then
+    local size
+    size="$(stat -f%z "$path" 2>/dev/null || echo 0)"
+    if (( size > max_bytes )); then
+      mv "$path" "$path.1"
+    fi
+  fi
+}
+
+rotate_log "$LOG_DIR/stdout.log" 1048576
+rotate_log "$LOG_DIR/stderr.log" 1048576
+
+ENGLISH_KEY_COMBINATION="${WHISPER_DICTATION_ENGLISH_KEYS:-hyper+space}"
+SLOVAK_KEY_COMBINATION="${WHISPER_DICTATION_SLOVAK_KEYS:-hyper+s}"
+DICTIONARY_KEY_COMBINATION="${WHISPER_DICTATION_DICTIONARY_KEYS:-hyper+shift+d}"
+RESTART_KEY_COMBINATION="${WHISPER_DICTATION_RESTART_KEYS:-hyper+shift+r}"
+MODEL_NAME="${WHISPER_DICTATION_MODEL:-turbo}"
+DEVICE="${WHISPER_DICTATION_DEVICE:-auto}"
+DICTIONARY_PATH="${WHISPER_DICTATION_DICTIONARY:-$HOME/Library/Application Support/whisper-dictation/dictionary.txt}"
+DISABLE_MEDIA_CONTROL="${WHISPER_DICTATION_DISABLE_MEDIA_CONTROL:-0}"
+
+ARGS=(
+  --model_name "$MODEL_NAME"
+  --english_key_combination "$ENGLISH_KEY_COMBINATION"
+  --slovak_key_combination "$SLOVAK_KEY_COMBINATION"
+  --dictionary_key_combination "$DICTIONARY_KEY_COMBINATION"
+  --restart_key_combination "$RESTART_KEY_COMBINATION"
+  --device "$DEVICE"
+  --dictionary_path "$DICTIONARY_PATH"
+)
+
+if [[ "$DISABLE_MEDIA_CONTROL" == "1" ]]; then
+  ARGS+=(--disable_media_control)
+fi
+
+exec python -u whisper-dictation.py "${ARGS[@]}" \
+  >> "$LOG_DIR/stdout.log" \
+  2>> "$LOG_DIR/stderr.log"

@@ -8,22 +8,26 @@
   <key>CFBundleExecutable</key>
   <string>whisper-dictation</string>
   <key>CFBundleIdentifier</key>
-  <string>com.markus.whisper-dictation</string>
+  <string>com.markus.whisper-dictation-local</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Whisper Dictation</string>
+  <string>Whisper Dictation Local</string>
+  <key>CFBundleDisplayName</key>
+  <string>Whisper Dictation Local</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>0.1.4</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>0.1.4</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Whisper Dictation records your voice to transcribe it locally.</string>
+  <string>Whisper Dictation Local records your voice to transcribe it locally.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Whisper Dictation Local can pause and resume Music or Spotify while you dictate.</string>
 </dict>
 </plist>
